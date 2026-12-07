@@ -73,4 +73,34 @@ public class MassObjectTest extends BaseTestCase {
                                 String.format(" Auto 4 %s incorrect CG", mo.getClass().getName()));
                 }
         }
+
+        // Issue #3399: getLength() with automatic radius must not depend on getRadius() first.
+        @Test
+        public void testAutoPackedLengthIndependentOfGetterOrder() {
+                MassObject[] massObjects = { new ShockCord(), new MassComponent(), new Parachute(), new Streamer() };
+
+                for (MassObject mo : massObjects) {
+                        attachToBodyTube(mo);
+                        mo.setLength(0.06);
+                        mo.setRadiusAutomatic(true);
+
+                        double lengthBeforeRadius = mo.getLength();
+                        double radius = mo.getRadius();
+                        double lengthAfterRadius = mo.getLength();
+
+                        Assertions.assertEquals(0.048, radius, MathUtil.EPSILON,
+                                String.format(" Auto radius %s incorrect", mo.getClass().getName()));
+                        Assertions.assertEquals(lengthAfterRadius, lengthBeforeRadius, MathUtil.EPSILON,
+                                String.format(" Auto packed length %s depended on getter order",
+                                        mo.getClass().getName()));
+                        Assertions.assertEquals(0.004069010416666667, lengthBeforeRadius, MathUtil.EPSILON,
+                                String.format(" Auto packed length %s incorrect before getRadius()",
+                                        mo.getClass().getName()));
+                }
+        }
+
+        private static void attachToBodyTube(MassObject mo) {
+                BodyTube parent = new BodyTube(0.4, 0.05, 0.002);
+                parent.addChild(mo);
+        }
 }

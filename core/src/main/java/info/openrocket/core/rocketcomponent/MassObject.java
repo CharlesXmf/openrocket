@@ -60,9 +60,7 @@ public abstract class MassObject extends InternalComponent {
 
 	@Override
 	public double getLength() {
-		if (autoRadius) {
-			length = getAutoLength();
-		}
+		updateAutoPackedDimensions();
 		return length;
 	}
 
@@ -99,11 +97,19 @@ public abstract class MassObject extends InternalComponent {
 	}
 
 	public double getRadius() {
-		if (autoRadius) {
-			radius = getAutoRadius();
-			length = getAutoLength();
-		}
+		updateAutoPackedDimensions();
 		return radius;
+	}
+
+	/**
+	 * Refresh cached packed radius and length when radius is automatic.
+	 */
+	private void updateAutoPackedDimensions() {
+		if (!autoRadius) {
+			return;
+		}
+		radius = getAutoRadius();
+		length = getAutoLength();
 	}
 
 	/**
@@ -168,6 +174,7 @@ public abstract class MassObject extends InternalComponent {
 			return;
 
 		autoRadius = auto;
+		updateAutoPackedDimensions();
 
 		fireComponentChangeEvent(ComponentChangeEvent.BOTH_CHANGE);
 	}
