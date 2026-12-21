@@ -731,4 +731,48 @@ public class FinSetCalcTest {
 		assertTrue(Double.isFinite(zeroSpanForces.getCroll()),
 				"Total roll coefficient should be finite for zero-span fins at zero velocity");
 	}
+
+	/**
+	 * At supersonic speed the high-rate (stalled-tip) branch must use the same
+	 * Busemann slope as the unstalled supersonic branch, so roll damping does
+	 * not jump when the fin-tip incidence crosses 15°.
+	 */
+	@Test
+	public void testSupersonicRollDampingContinuousAcrossStallThreshold() {
+		assertRollDampingContinuousAcrossStallThreshold(2.0);
+	}
+
+	/**
+	 * The stalled-tip integral must use the same span spacing as the chord
+	 * arrays, so subsonic damping also stays continuous at the 15° threshold.
+	 */
+	@Test
+	public void testSubsonicRollDampingContinuousAcrossStallThreshold() {
+		assertRollDampingContinuousAcrossStallThreshold(0.5);
+	}
+
+	private void assertRollDampingContinuousAcrossStallThreshold(double mach) {
+		Rocket rocket = TestRockets.makeEstesAlphaIII();
+		TrapezoidFinSet fins = (TrapezoidFinSet) rocket.getChild(0).getChild(1).getChild(0);
+		FlightConditions conditions = new FlightConditions(rocket.getSelectedConfiguration());
+		conditions.setMach(mach);
+		conditions.setAOA(0.0);
+
+		double thresholdRate = (15 * Math.PI / 180) * conditions.getVelocity()
+				/ (fins.getBodyRadius() + fins.getSpan());
+		double step = 1.0e-6 * thresholdRate;
+
+		conditions.setRollRate(thresholdRate - step);
+		double below = sumFins(fins, conditions).getCrollDamp();
+		conditions.setRollRate(thresholdRate + step);
+		double above = sumFins(fins, conditions).getCrollDamp();
+
+		assertTrue(Double.isFinite(below), "Roll damping below the 15° threshold should be finite");
+		assertTrue(Double.isFinite(above), "Roll damping above the 15° threshold should be finite");
+		assertTrue(below > 0 && above > 0,
+				"Positive roll rate should produce positive damping on both sides of 15°");
+		assertEquals(below, above, Math.abs(below) * 1.0e-3,
+				"Roll damping should be continuous across the 15° fin-tip incidence threshold at Mach "
+						+ mach);
+	}
 }

@@ -29,6 +29,8 @@ public class FinSetCalc extends RocketComponentCalc {
 	private static final double STALL_ANGLE = (20 * Math.PI / 180);
 	/** Upper end of the small-angle range where NACA 1307 is used without blending. */
 	private static final double NACA_LINEAR_ANGLE = (10 * Math.PI / 180);
+	/** Fin-tip incidence at which roll damping switches to the stalled high-rate integral. */
+	private static final double ROLL_DAMPING_STALL_ANGLE = (15 * Math.PI / 180);
 	
 	/** Number of divisions in the fin chords. */
 	protected static final int DIVISIONS = 48;
@@ -630,21 +632,13 @@ public class FinSetCalc extends RocketComponentCalc {
 		double absRate = Math.abs(rollRate);
 
 		/*
-		 * At low speeds and relatively large roll rates (i.e. near apogee) the
-		 * fin tips rotate well above stall angle.  In this case sum the chords
-		 * separately.
+		 * At relatively large roll rates the fin tips rotate well above stall
+		 * angle.  Sum the chords with a stalled incidence clamp, using the same
+		 * Mach-dependent lift slope as the unstalled branches so damping stays
+		 * continuous across the 15° tip-incidence threshold.
 		 */
-		if (absRate * (bodyRadius + span) / vel > 15 * Math.PI / 180) {
-			double sum = 0;
-			for (int i = 0; i < DIVISIONS; i++) {
-				double dist = bodyRadius + span * i / DIVISIONS;
-				double aoa = Math.min(absRate * dist / vel, 15 * Math.PI / 180);
-				sum += chordLength[i] * dist * aoa;
-			}
-			sum = sum * (span / DIVISIONS) * 2 * Math.PI / conditions.getBeta() /
-					(conditions.getRefArea() * conditions.getRefLength());
-
-			return MathUtil.sign(rollRate) * sum;
+		if (absRate * (bodyRadius + span) / vel > ROLL_DAMPING_STALL_ANGLE) {
+			return calculateStalledDampingMoment(conditions);
 		}
 
 		if (mach <= CNA_SUBSONIC) {
@@ -680,6 +674,51 @@ public class FinSetCalc extends RocketComponentCalc {
 		
 		return subsonic * (CNA_SUPERSONIC - mach) / (CNA_SUPERSONIC - CNA_SUBSONIC) +
 				supersonic * (mach - CNA_SUBSONIC) / (CNA_SUPERSONIC - CNA_SUBSONIC);
+	}
+
+	/**
+	 * Stalled (high roll-rate) damping uses the same Mach-dependent slope as the
+	 * unstalled branches, interpolated through transonic in the same way.
+	 */
+	private double calculateStalledDampingMoment(FlightConditions conditions) {
+		double mach = conditions.getMach();
+		if (mach <= CNA_SUBSONIC) {
+			return integrateStalledDamping(conditions, 2 * Math.PI / conditions.getBeta(), 0, 0);
+		}
+		if (mach >= CNA_SUPERSONIC) {
+			return integrateStalledDamping(conditions, K1.getValue(mach), K2.getValue(mach),
+					K3.getValue(mach));
+		}
+
+		FlightConditions cond = conditions.clone();
+		cond.setMach(CNA_SUBSONIC - 0.01);
+		double subsonic = calculateStalledDampingMoment(cond);
+		cond.setMach(CNA_SUPERSONIC + 0.01);
+		double supersonic = calculateStalledDampingMoment(cond);
+
+		return subsonic * (CNA_SUPERSONIC - mach) / (CNA_SUPERSONIC - CNA_SUBSONIC) +
+				supersonic * (mach - CNA_SUBSONIC) / (CNA_SUPERSONIC - CNA_SUBSONIC);
+	}
+
+	private double integrateStalledDamping(FlightConditions conditions, double k1, double k2,
+			double k3) {
+		double rollRate = conditions.getRollRate();
+		double vel = conditions.getVelocity();
+		double dy = span / (DIVISIONS - 1);
+		double sum = 0;
+
+		for (int i = 0; i < DIVISIONS; i++) {
+			double y = i * dy;
+			double dist = bodyRadius + y;
+			double angle = rollRate * dist / vel;
+			if (Math.abs(angle) > ROLL_DAMPING_STALL_ANGLE) {
+				angle = Math.copySign(ROLL_DAMPING_STALL_ANGLE, angle);
+			}
+			sum += (k1 * angle + k2 * angle * angle + k3 * angle * angle * angle)
+					* chordLength[i] * dist;
+		}
+
+		return sum * dy / (conditions.getRefArea() * conditions.getRefLength());
 	}
 	
 	/**
